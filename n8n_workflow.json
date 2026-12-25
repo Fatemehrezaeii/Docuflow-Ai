@@ -1,0 +1,146 @@
+{
+  "name": "DocuFlow AI v3.0 — Upload & Validation Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "docuflow-ingest",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.DOCUFLOW_API_URL || \"http://api:8000\") + \"/api/v1/documents?review_status=PENDING&limit=10\" }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "node-fetch-pending",
+      "name": "Fetch Pending Documents",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.validation_status }}",
+              "rightValue": "VALID",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if",
+      "name": "Validation == VALID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ ($env.DOCUFLOW_API_URL || \"http://api:8000\") + \"/api/v1/documents/\" + $json.id }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"review_status\": \"APPROVED\", \"actor\": \"n8n_auto_approver\"}"
+      },
+      "id": "node-auto-approve",
+      "name": "PATCH Auto-Approve",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        990,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "#docuflow-alerts",
+        "text": "=:rotating_light: *Needs Human Review* [{{$json.doc_type}}]\\nID: `{{$json.id}}`\\nExtraction: {{$json.extraction_status}} | Validation: {{$json.validation_status}}"
+      },
+      "id": "node-slack",
+      "name": "Slack / Email Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        990,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pending Documents": {
+      "main": [
+        [
+          {
+            "node": "Validation == VALID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validation == VALID?": {
+      "main": [
+        [
+          {
+            "node": "PATCH Auto-Approve",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack / Email Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
